@@ -8,6 +8,7 @@ import {
   Eye,
   GripVertical,
   Link2,
+  LogOut,
   Moon,
   Pencil,
   Plus,
@@ -312,6 +313,19 @@ export default function App() {
           <Button variant="ghost" size="icon" onClick={() => setDark((d) => !d)}>
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
+          {settings?.auth_enabled && (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="退出登录"
+              onClick={() => {
+                setSessionToken(null);
+                setAuthNeeded(true);
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </header>
 
@@ -760,7 +774,24 @@ export default function App() {
                   </Select>
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      const next = await api.resetSettings();
+                      setSettings(next);
+                      setGlobalRegex(next.global_exclude_regex);
+                      setDedupEnabled(next.dedup_enabled);
+                      setFilterInvalid(next.filter_invalid_enabled);
+                      setRetentionDays(String(next.log_retention_days));
+                      flash("已恢复默认");
+                      await loadAll();
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    恢复默认
+                  </Button>
                   <Button
                     size="sm"
                     onClick={async () => {

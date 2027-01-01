@@ -65,6 +65,7 @@ pub fn build_router(state: AppState) -> Router {
             get(routes::settings::get_settings).put(routes::settings::update_settings),
         )
         .route("/settings/rotate-token", post(routes::settings::rotate_token))
+        .route("/settings/reset", post(routes::settings::reset_settings))
         .route("/logs", get(routes::settings::list_logs))
         .route("/logs/export", get(routes::settings::export_logs))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_auth));

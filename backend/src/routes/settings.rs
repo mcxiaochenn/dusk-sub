@@ -7,7 +7,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::db::generate_token;
+use crate::db::{generate_token, DEFAULT_EXCLUDE_REGEX};
 use crate::fetcher::{insert_log, prune_logs};
 use crate::models::{FetchLogRow, SettingsDto, SettingsUpdate};
 use crate::AppState;
@@ -76,6 +76,28 @@ pub async fn rotate_token(
         "warn",
         0,
         "分发 Token 已重置",
+        "",
+        0,
+    )
+    .await;
+    get_settings(State(state)).await
+}
+
+pub async fn reset_settings(
+    State(state): State<AppState>,
+) -> Result<Json<SettingsDto>, (StatusCode, String)> {
+    upsert_setting(&state, "global_exclude_regex", DEFAULT_EXCLUDE_REGEX).await?;
+    upsert_setting(&state, "dedup_enabled", "true").await?;
+    upsert_setting(&state, "filter_invalid_enabled", "true").await?;
+    upsert_setting(&state, "log_retention_days", "7").await?;
+    insert_log(
+        &state.pool,
+        "system",
+        "Settings",
+        "success",
+        "warn",
+        0,
+        "全局设置已恢复默认",
         "",
         0,
     )

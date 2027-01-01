@@ -150,6 +150,7 @@ export const api = {
     log_retention_days?: number;
   }) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(data) }),
   rotateToken: () => req<Settings>("/api/settings/rotate-token", { method: "POST" }),
+  resetSettings: () => req<Settings>("/api/settings/reset", { method: "POST" }),
   listLogs: (level?: string) =>
     req<FetchLog[]>(level && level !== "all" ? `/api/logs?level=${level}` : "/api/logs"),
   exportLogsBlob: async (): Promise<Blob> => {
