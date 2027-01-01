@@ -26,13 +26,8 @@ async fn main() -> Result<()> {
     let http = build_http_client();
     let session_token = cfg.admin_password.as_deref().map(derive_session_token);
 
-    spawn_scheduler(pool.clone(), http.clone());
-
-    let state = AppState {
-        pool,
-        http,
-        session_token,
-    };
+    let state = AppState::new(pool, http, session_token);
+    spawn_scheduler(state.clone());
 
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind(&cfg.listen_addr).await?;

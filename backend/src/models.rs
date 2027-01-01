@@ -19,8 +19,18 @@ pub struct SourceRow {
     pub last_success_at: Option<String>,
     pub last_attempt_at: Option<String>,
     pub last_error: String,
+    #[serde(default)]
+    pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceDto {
+    #[serde(flatten)]
+    pub row: SourceRow,
+    pub pulling: bool,
+    pub next_pull_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +62,11 @@ pub struct SourceUpdate {
     pub enabled: Option<bool>,
     pub user_agent: Option<String>,
     pub exclude_regex: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReorderRequest {
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,8 +103,14 @@ pub struct FetchLogRow {
     pub target_type: String,
     pub target_name: String,
     pub status: String,
+    #[serde(default = "default_level")]
+    pub level: String,
     pub node_count: i64,
     pub message: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub duration_ms: i64,
     pub created_at: String,
 }
 
@@ -98,13 +119,18 @@ pub struct SettingsDto {
     pub sub_token: String,
     pub global_exclude_regex: String,
     pub dedup_enabled: bool,
+    pub filter_invalid_enabled: bool,
+    pub log_retention_days: i64,
     pub auth_enabled: bool,
+    pub next_scheduler_tick_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsUpdate {
     pub global_exclude_regex: Option<String>,
     pub dedup_enabled: Option<bool>,
+    pub filter_invalid_enabled: Option<bool>,
+    pub log_retention_days: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,5 +150,8 @@ fn default_enabled() -> bool {
     true
 }
 fn default_ua() -> String {
-    "clash.meta".to_string()
+    "FlClash/v0.8.91 clash-verge Platform/windows".to_string()
+}
+fn default_level() -> String {
+    "info".to_string()
 }

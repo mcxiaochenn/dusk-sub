@@ -13,6 +13,9 @@ export interface Source {
   last_success_at: string | null;
   last_attempt_at: string | null;
   last_error: string;
+  sort_order: number;
+  pulling: boolean;
+  next_pull_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -45,8 +48,11 @@ export interface FetchLog {
   target_type: string;
   target_name: string;
   status: "success" | "error";
+  level: "debug" | "info" | "warn" | "error";
   node_count: number;
   message: string;
+  detail: string;
+  duration_ms: number;
   created_at: string;
 }
 
@@ -54,7 +60,10 @@ export interface Settings {
   sub_token: string;
   global_exclude_regex: string;
   dedup_enabled: boolean;
+  filter_invalid_enabled: boolean;
+  log_retention_days: number;
   auth_enabled: boolean;
+  next_scheduler_tick_at: string | null;
 }
 
 export interface PullResult {
@@ -114,12 +123,16 @@ export const api = {
     req<Source>("/api/sources", { method: "POST", body: JSON.stringify(data) }),
   updateSource: (id: number, data: Partial<SourceInput>) =>
     req<Source>(`/api/sources/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  reorderSources: (ids: number[]) =>
+    req<void>("/api/sources/reorder", { method: "PUT", body: JSON.stringify({ ids }) }),
   deleteSource: (id: number) => req<void>(`/api/sources/${id}`, { method: "DELETE" }),
   pullSource: (id: number, body?: { override_url?: string; raw_content?: string }) =>
     req<PullResult>(`/api/sources/${id}/pull`, {
       method: "POST",
       body: body ? JSON.stringify(body) : "{}",
     }),
+  cancelPull: (id: number) =>
+    req<PullResult>(`/api/sources/${id}/cancel`, { method: "POST" }),
   previewNodes: (id: number) =>
     req<{ nodes: NodeSummary[]; total: number }>(`/api/sources/${id}/nodes`),
   listTemplates: () => req<Template[]>("/api/templates"),
@@ -130,8 +143,21 @@ export const api = {
   pullTemplate: (id: number) =>
     req<PullResult>(`/api/templates/${id}/pull`, { method: "POST" }),
   getSettings: () => req<Settings>("/api/settings"),
-  updateSettings: (data: { global_exclude_regex?: string; dedup_enabled?: boolean }) =>
-    req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(data) }),
+  updateSettings: (data: {
+    global_exclude_regex?: string;
+    dedup_enabled?: boolean;
+    filter_invalid_enabled?: boolean;
+    log_retention_days?: number;
+  }) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(data) }),
   rotateToken: () => req<Settings>("/api/settings/rotate-token", { method: "POST" }),
-  listLogs: () => req<FetchLog[]>("/api/logs"),
+  listLogs: (level?: string) =>
+    req<FetchLog[]>(level && level !== "all" ? `/api/logs?level=${level}` : "/api/logs"),
+  exportLogsBlob: async (): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    const token = getSessionToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const res = await fetch("/api/logs/export", { headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.blob();
+  },
 };

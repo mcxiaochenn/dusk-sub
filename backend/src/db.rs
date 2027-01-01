@@ -59,6 +59,8 @@ async fn seed_defaults(pool: &SqlitePool) -> Result<()> {
         ("sub_token", token.as_str()),
         ("global_exclude_regex", DEFAULT_EXCLUDE_REGEX),
         ("dedup_enabled", "true"),
+        ("filter_invalid_enabled", "true"),
+        ("log_retention_days", "7"),
     ];
 
     for (k, v) in defaults {

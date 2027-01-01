@@ -7,11 +7,12 @@ use std::collections::{HashMap, HashSet};
 
 use crate::models::SourceRow;
 
-/// 合并所有启用机场的本地缓存快照：加前缀 -> 单源/全局正则过滤 -> 可选去重 -> 重名消歧
+/// 合并所有启用机场的本地缓存快照：过滤非法节点 -> 单源/全局正则过滤 -> 可选去重 -> 加前缀 -> 重名消歧
 pub fn build_merged_nodes(
     sources: &[SourceRow],
     global_exclude_regex: &str,
     dedup_enabled: bool,
+    filter_invalid_enabled: bool,
 ) -> Vec<Value> {
     let global_re = if global_exclude_regex.trim().is_empty() {
         None
@@ -36,6 +37,9 @@ pub fn build_merged_nodes(
         };
 
         for mut node in nodes {
+            if filter_invalid_enabled && !is_valid_node(&node) {
+                continue;
+            }
             let Some(orig_name) = node.get("name").and_then(|v| v.as_str()).map(str::to_string) else {
                 continue;
             };
@@ -82,6 +86,38 @@ pub fn build_merged_nodes(
     }
 
     result
+}
+
+/// Sub-Store 同款非法节点过滤：拦截空地址、回环/占位 IP、非法端口及缺失关键鉴权字段的节点
+pub fn is_valid_node(node: &Value) -> bool {
+    let s = |k: &str| node.get(k).and_then(|v| v.as_str()).unwrap_or("").trim();
+    let name = s("name");
+    let ptype = s("type").to_ascii_lowercase();
+    let server = s("server").to_ascii_lowercase();
+    let port = node.get("port").and_then(|v| v.as_u64()).unwrap_or(0);
+
+    if name.is_empty() || ptype.is_empty() || server.is_empty() {
+        return false;
+    }
+    if port == 0 || port > 65535 {
+        return false;
+    }
+    if matches!(
+        server.as_str(),
+        "127.0.0.1" | "0.0.0.0" | "::1" | "::" | "localhost" | "1.1.1.1" | "8.8.8.8"
+    ) {
+        return false;
+    }
+
+    match ptype.as_str() {
+        "ss" | "ssr" => !s("cipher").is_empty() && !s("password").is_empty(),
+        "vmess" | "vless" => !s("uuid").is_empty(),
+        "trojan" | "hysteria2" | "anytls" => !s("password").is_empty(),
+        "tuic" => !s("uuid").is_empty(),
+        "snell" => !s("psk").is_empty(),
+        "wireguard" => !s("private-key").is_empty() && !s("public-key").is_empty(),
+        _ => true,
+    }
 }
 
 fn node_fingerprint(node: &Value) -> String {

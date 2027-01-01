@@ -1,27 +1,31 @@
 use chrono::{DateTime, Duration, Utc};
-use reqwest::Client;
-use sqlx::SqlitePool;
 use tracing::info;
 
-use crate::fetcher::{pull_source, pull_template};
+use crate::fetcher::{prune_logs, pull_source, pull_template};
 use crate::models::{SourceRow, TemplateRow};
+use crate::AppState;
 
-pub fn spawn_scheduler(pool: SqlitePool, client: Client) {
+pub fn spawn_scheduler(state: AppState) {
     tokio::spawn(async move {
-        // 启动 5 秒后首轮巡检（自动拉取尚未缓存的模板与到期 auto 机场）
+        let initial_next = (Utc::now() + Duration::seconds(5)).to_rfc3339();
+        *state.next_tick_at.write().await = Some(initial_next);
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
         loop {
-            tick(&pool, &client).await;
+            tick(&state).await;
+            let next = (Utc::now() + Duration::seconds(60)).to_rfc3339();
+            *state.next_tick_at.write().await = Some(next);
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     });
 }
 
-async fn tick(pool: &SqlitePool, client: &Client) {
+async fn tick(state: &AppState) {
     let now = Utc::now();
+    prune_logs(&state.pool).await;
 
     if let Ok(templates) = sqlx::query_as::<_, TemplateRow>("SELECT * FROM templates")
-        .fetch_all(pool)
+        .fetch_all(&state.pool)
         .await
     {
         for tpl in templates {
@@ -30,15 +34,15 @@ async fn tick(pool: &SqlitePool, client: &Client) {
             }
             if is_due(tpl.last_attempt_at.as_deref(), tpl.interval_minutes, now) {
                 info!("scheduler: pulling template {}", tpl.name);
-                let _ = pull_template(pool, client, &tpl).await;
+                let _ = pull_template(&state.pool, &state.http, &tpl).await;
             }
         }
     }
 
     if let Ok(sources) = sqlx::query_as::<_, SourceRow>(
-        "SELECT * FROM sources WHERE enabled = 1 AND fetch_mode = 'auto'",
+        "SELECT * FROM sources WHERE enabled = 1 AND fetch_mode = 'auto' ORDER BY sort_order ASC, id ASC",
     )
-    .fetch_all(pool)
+    .fetch_all(&state.pool)
     .await
     {
         for src in sources {
@@ -47,9 +51,20 @@ async fn tick(pool: &SqlitePool, client: &Client) {
             }
             if is_due(src.last_attempt_at.as_deref(), src.interval_minutes, now) {
                 info!("scheduler: pulling source {}", src.name);
-                let _ = pull_source(pool, client, &src, None, None).await;
+                let _ = pull_source(&state.pool, &state.http, &src, None, None).await;
             }
         }
+    }
+}
+
+pub fn compute_next_pull_at(src: &SourceRow) -> Option<String> {
+    if src.enabled == 0 || src.fetch_mode != "auto" || src.url.trim().is_empty() {
+        return None;
+    }
+    let mins = src.interval_minutes.max(5);
+    match src.last_attempt_at.as_deref().and_then(|s| DateTime::parse_from_rfc3339(s).ok()) {
+        Some(parsed) => Some((parsed.with_timezone(&Utc) + Duration::minutes(mins)).to_rfc3339()),
+        None => Some(Utc::now().to_rfc3339()),
     }
 }
 

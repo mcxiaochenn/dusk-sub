@@ -1,13 +1,13 @@
 use axum::{
     body::Body,
-    http::{Request, StatusCode},
+    http::{header, Request, StatusCode},
 };
 use base64::{engine::general_purpose, Engine as _};
 use dusk_sub_backend::{
     build_router,
     db::init_pool,
     fetcher::{build_http_client, pull_source},
-    models::SourceRow,
+    models::{SourceDto, SourceRow},
     parser::parse_subscription,
     renderer::loon::render_loon_list,
     AppState,
@@ -98,14 +98,10 @@ fn parses_base64_multi_protocol_uris() {
 }
 
 #[tokio::test]
-async fn atomic_fallback_preserves_cache_and_serves_subscriptions() {
+async fn atomic_fallback_smart_ua_browser_block_and_logging() {
     let pool = init_pool("sqlite://:memory:").await.unwrap();
     let http = build_http_client();
-    let state = AppState {
-        pool: pool.clone(),
-        http: http.clone(),
-        session_token: None,
-    };
+    let state = AppState::new(pool.clone(), http.clone(), None);
     let app = build_router(state);
 
     // 1. Create a manual source
@@ -126,9 +122,10 @@ async fn atomic_fallback_preserves_cache_and_serves_subscriptions() {
     let resp = app.clone().oneshot(create_req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
     let body_bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    let src: SourceRow = serde_json::from_slice(&body_bytes).unwrap();
+    let dto: SourceDto = serde_json::from_slice(&body_bytes).unwrap();
+    let src = dto.row;
 
-    // 2. Pull with valid raw_content -> should cache 2 nodes
+    // 2. Pull with valid + invalid loopback node -> caches 2, invalid filtered on render
     let raw_yaml = r#"
 proxies:
   - name: "JP 01"
@@ -136,7 +133,7 @@ proxies:
     server: jp.example.com
     port: 443
     password: pw1
-  - name: "剩余流量 100GB"
+  - name: "Invalid Loopback"
     type: trojan
     server: 127.0.0.1
     port: 443
@@ -146,7 +143,7 @@ proxies:
     assert!(res1.ok);
     assert_eq!(res1.node_count, 2);
 
-    // 3. Subsequent failed pull (empty/invalid content) -> MUST preserve old cache!
+    // 3. Subsequent failed pull -> MUST preserve old cache!
     let src_after: SourceRow = sqlx::query_as("SELECT * FROM sources WHERE id = ?")
         .bind(src.id)
         .fetch_one(&pool)
@@ -156,53 +153,58 @@ proxies:
     assert!(!res2.ok);
     assert_eq!(res2.node_count, 2);
 
-    let src_preserved: SourceRow = sqlx::query_as("SELECT * FROM sources WHERE id = ?")
-        .bind(src.id)
-        .fetch_one(&pool)
+    // 4. Fetch sub_token
+    let s_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/api/settings").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(src_preserved.node_count, 2);
-    assert!(src_preserved.cached_nodes_json.contains("JP 01"));
+    let s_json: serde_json::Value =
+        serde_json::from_slice(&s_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let token = s_json["sub_token"].as_str().unwrap().to_string();
 
-    // 4. Fetch sub_token & verify /sub/:token/mihomo.yaml and /sub/:token/loon.list
-    let settings_req = Request::builder()
-        .uri("/api/settings")
-        .body(Body::empty())
-        .unwrap();
-    let s_resp = app.clone().oneshot(settings_req).await.unwrap();
-    let s_bytes = s_resp.into_body().collect().await.unwrap().to_bytes();
-    let s_json: serde_json::Value = serde_json::from_slice(&s_bytes).unwrap();
-    let token = s_json["sub_token"].as_str().unwrap();
-
-    let mihomo_resp = app
+    // 5. Browser direct visit -> 403 HTML block
+    let browser_resp = app
         .clone()
         .oneshot(
             Request::builder()
-                .uri(format!("/sub/{token}/mihomo.yaml"))
+                .uri(format!("/sub/{token}"))
+                .header(header::USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0")
+                .header(header::ACCEPT, "text/html,application/xhtml+xml")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(mihomo_resp.status(), StatusCode::OK);
+    assert_eq!(browser_resp.status(), StatusCode::FORBIDDEN);
+
+    // 6. Smart UA: FlClash -> mihomo.yaml (with invalid loopback filtered!)
+    let flclash_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/sub/{token}"))
+                .header(header::USER_AGENT, "FlClash/v0.8.91 clash-verge Platform/windows")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(flclash_resp.status(), StatusCode::OK);
     let mihomo_text = String::from_utf8(
-        mihomo_resp
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec(),
+        flclash_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
     )
     .unwrap();
     assert!(mihomo_text.contains("[M] JP 01"));
-    assert!(!mihomo_text.contains("剩余流量"));
+    assert!(!mihomo_text.contains("Invalid Loopback"));
 
+    // 7. Smart UA: Loon -> loon.list
     let loon_resp = app
         .clone()
         .oneshot(
             Request::builder()
-                .uri(format!("/sub/{token}/loon.list"))
+                .uri(format!("/sub/{token}"))
+                .header(header::USER_AGENT, "Loon/790 CFNetwork/1496.0.7 Darwin/23.5.0")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -210,14 +212,35 @@ proxies:
         .unwrap();
     assert_eq!(loon_resp.status(), StatusCode::OK);
     let loon_text = String::from_utf8(
-        loon_resp
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec(),
+        loon_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
     )
     .unwrap();
     assert!(loon_text.contains("[M] JP 01 = trojan,jp.example.com,443"));
+
+    // 8. Rotate token -> logged in fetch_logs
+    let rot_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/settings/rotate-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rot_resp.status(), StatusCode::OK);
+
+    let logs_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/api/logs").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let logs_text = String::from_utf8(
+        logs_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+    )
+    .unwrap();
+    assert!(logs_text.contains("分发 Token 已重置"));
+    assert!(logs_text.contains("GET mihomo.yaml"));
+    assert!(logs_text.contains("GET loon.list"));
 }

@@ -1,0 +1,6 @@
+ALTER TABLE sources ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+UPDATE sources SET sort_order = id WHERE sort_order = 0;
+
+ALTER TABLE fetch_logs ADD COLUMN level TEXT NOT NULL DEFAULT 'info';
+ALTER TABLE fetch_logs ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+ALTER TABLE fetch_logs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;

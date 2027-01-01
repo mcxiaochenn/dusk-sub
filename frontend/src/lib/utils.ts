@@ -5,6 +5,31 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback below
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function formatRelativeTime(iso: string | null): string {
   if (!iso) return "从未";
   const diffSec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -12,6 +37,17 @@ export function formatRelativeTime(iso: string | null): string {
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
   return `${Math.floor(diffSec / 86400)} 天前`;
+}
+
+export function formatCountdown(iso: string | null, nowMs: number): string | null {
+  if (!iso) return null;
+  const diffSec = Math.floor((new Date(iso).getTime() - nowMs) / 1000);
+  if (diffSec <= 0) return "即将执行";
+  if (diffSec < 60) return `${diffSec}s 后`;
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ${diffSec % 60}s 后`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m 后`;
 }
 
 export function formatBytes(bytes: number): string {

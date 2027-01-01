@@ -14,12 +14,12 @@ interface Props {
 export function QuickPullDialog({ source, onClose, onPull }: Props) {
   const [url, setUrl] = useState("");
   const [raw, setRaw] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   async function submit() {
     if (!source) return;
     if (!url.trim() && !raw.trim()) return;
-    setLoading(true);
+    setSubmitting(true);
     try {
       await onPull(source.id, {
         override_url: url.trim() || undefined,
@@ -29,7 +29,7 @@ export function QuickPullDialog({ source, onClose, onPull }: Props) {
       setRaw("");
       onClose();
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   }
 
@@ -50,11 +50,11 @@ export function QuickPullDialog({ source, onClose, onPull }: Props) {
             />
           </div>
           <div className="grid gap-1.5">
-            <Label>或粘贴节点内容（YAML / Base64 / URI）</Label>
+            <Label>或粘贴内容（YAML / Base64 / URI）</Label>
             <Textarea
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
-              placeholder="直接粘贴订阅内容..."
+              placeholder="粘贴订阅内容..."
               className="font-mono text-xs"
             />
           </div>
@@ -64,8 +64,8 @@ export function QuickPullDialog({ source, onClose, onPull }: Props) {
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={submit} disabled={loading || (!url.trim() && !raw.trim())}>
-            {loading ? "拉取中..." : "拉取并缓存"}
+          <Button onClick={submit} disabled={submitting || (!url.trim() && !raw.trim())}>
+            {submitting ? "提交中..." : "后台拉取"}
           </Button>
         </DialogFooter>
       </DialogContent>

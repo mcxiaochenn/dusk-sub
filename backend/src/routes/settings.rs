@@ -1,8 +1,14 @@
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{
+    extract::{Query, State},
+    http::{header, StatusCode},
+    response::IntoResponse,
+    Json,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::db::generate_token;
+use crate::fetcher::{insert_log, prune_logs};
 use crate::models::{FetchLogRow, SettingsDto, SettingsUpdate};
 use crate::AppState;
 
@@ -10,6 +16,7 @@ pub async fn get_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SettingsDto>, (StatusCode, String)> {
     let map = load_settings_map(&state).await?;
+    let next_tick = state.next_tick_at.read().await.clone();
     Ok(Json(SettingsDto {
         sub_token: map.get("sub_token").cloned().unwrap_or_default(),
         global_exclude_regex: map.get("global_exclude_regex").cloned().unwrap_or_default(),
@@ -17,7 +24,16 @@ pub async fn get_settings(
             .get("dedup_enabled")
             .map(|v| v == "true")
             .unwrap_or(true),
+        filter_invalid_enabled: map
+            .get("filter_invalid_enabled")
+            .map(|v| v == "true")
+            .unwrap_or(true),
+        log_retention_days: map
+            .get("log_retention_days")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(7),
         auth_enabled: state.session_token.is_some(),
+        next_scheduler_tick_at: next_tick,
     }))
 }
 
@@ -31,6 +47,19 @@ pub async fn update_settings(
     if let Some(dedup) = payload.dedup_enabled {
         upsert_setting(&state, "dedup_enabled", if dedup { "true" } else { "false" }).await?;
     }
+    if let Some(filter_invalid) = payload.filter_invalid_enabled {
+        upsert_setting(
+            &state,
+            "filter_invalid_enabled",
+            if filter_invalid { "true" } else { "false" },
+        )
+        .await?;
+    }
+    if let Some(days) = payload.log_retention_days {
+        let clamped = days.clamp(1, 365);
+        upsert_setting(&state, "log_retention_days", &clamped.to_string()).await?;
+        prune_logs(&state.pool).await;
+    }
     get_settings(State(state)).await
 }
 
@@ -39,19 +68,71 @@ pub async fn rotate_token(
 ) -> Result<Json<SettingsDto>, (StatusCode, String)> {
     let new_token = generate_token(32);
     upsert_setting(&state, "sub_token", &new_token).await?;
+    insert_log(
+        &state.pool,
+        "system",
+        "Token",
+        "success",
+        "warn",
+        0,
+        "分发 Token 已重置",
+        "",
+        0,
+    )
+    .await;
     get_settings(State(state)).await
+}
+
+#[derive(Deserialize)]
+pub struct LogsQuery {
+    pub level: Option<String>,
 }
 
 pub async fn list_logs(
     State(state): State<AppState>,
+    Query(q): Query<LogsQuery>,
 ) -> Result<Json<Vec<FetchLogRow>>, (StatusCode, String)> {
+    let rows = if let Some(lvl) = q.level.filter(|s| !s.is_empty() && s != "all") {
+        sqlx::query_as::<_, FetchLogRow>(
+            "SELECT * FROM fetch_logs WHERE level = ? ORDER BY id DESC LIMIT 200",
+        )
+        .bind(lvl)
+        .fetch_all(&state.pool)
+        .await
+    } else {
+        sqlx::query_as::<_, FetchLogRow>(
+            "SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 200",
+        )
+        .fetch_all(&state.pool)
+        .await
+    }
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(rows))
+}
+
+pub async fn export_logs(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
     let rows = sqlx::query_as::<_, FetchLogRow>(
-        "SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 100",
+        "SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 1000",
     )
     .fetch_all(&state.pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(rows))
+
+    let json = serde_json::to_string_pretty(&rows)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"dusk-sub-logs.json\"",
+            ),
+        ],
+        json,
+    ))
 }
 
 #[derive(Deserialize)]
