@@ -1,0 +1,29 @@
+services:
+  backend:
+    image: ghcr.io/mcxiaochenn/dusk-sub-backend:latest
+    # 本地构建可取消下面注释：
+    # build:
+    #   context: .
+    #   dockerfile: docker/Dockerfile.backend
+    container_name: dusk-sub-backend
+    restart: unless-stopped
+    environment:
+      - DUSK_LISTEN_ADDR=0.0.0.0:8080
+      - DUSK_DATABASE_URL=sqlite:///app/data/dusk-sub.db
+      # 可选：留空则免密（适合纯 Tailscale 内网）
+      # - DUSK_ADMIN_PASSWORD=your-password
+    volumes:
+      - ./data:/app/data
+
+  frontend:
+    image: ghcr.io/mcxiaochenn/dusk-sub-frontend:latest
+    # 本地构建可取消下面注释：
+    # build:
+    #   context: .
+    #   dockerfile: docker/Dockerfile.frontend
+    container_name: dusk-sub-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3080:80"

@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1.7
+FROM rust:1.88-slim AS builder
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config && rm -rf /var/lib/apt/lists/*
+
+COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/migrations ./migrations
+COPY backend/src ./src
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/target \
+    cargo build --release && \
+    cp /app/target/release/dusk-sub-backend /tmp/dusk-sub-backend
+
+FROM debian:bookworm-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /tmp/dusk-sub-backend /usr/local/bin/dusk-sub-backend
+RUN mkdir -p /app/data
+
+ENV DUSK_LISTEN_ADDR=0.0.0.0:8080
+ENV DUSK_DATABASE_URL=sqlite:///app/data/dusk-sub.db
+
+EXPOSE 8080
+CMD ["dusk-sub-backend"]
