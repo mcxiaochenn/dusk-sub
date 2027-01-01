@@ -7,6 +7,10 @@ COPY frontend/package.json frontend/pnpm-lock.yaml* ./
 RUN pnpm install
 
 COPY frontend/ ./
+ARG DUSK_VERSION=0.1.1
+ARG DUSK_COMMIT=dev
+ENV VITE_APP_VERSION=${DUSK_VERSION}
+ENV VITE_BUILD_COMMIT=${DUSK_COMMIT}
 RUN pnpm build
 
 FROM nginx:alpine

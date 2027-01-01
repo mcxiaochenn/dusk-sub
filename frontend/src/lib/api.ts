@@ -72,6 +72,11 @@ export interface PullResult {
   message: string;
 }
 
+export interface VersionInfo {
+  version: string;
+  commit: string;
+}
+
 export interface NodeSummary {
   name: string;
   type: string;
@@ -112,6 +117,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getVersion: () => req<VersionInfo>("/api/version"),
   authStatus: () => req<{ auth_enabled: boolean }>("/api/auth/status"),
   login: (password: string) =>
     req<{ token: string | null; auth_enabled: boolean }>("/api/auth/login", {

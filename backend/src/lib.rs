@@ -72,6 +72,15 @@ pub fn build_router(state: AppState) -> Router {
 
     let public_api = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route(
+            "/version",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "version": option_env!("DUSK_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
+                    "commit": option_env!("DUSK_COMMIT").unwrap_or("dev"),
+                }))
+            }),
+        )
         .route("/auth/status", get(routes::settings::auth_status))
         .route("/auth/login", post(routes::settings::login));
 

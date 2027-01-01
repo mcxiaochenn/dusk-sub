@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -48,12 +50,35 @@ import {
 } from "@/lib/utils";
 
 const LOG_LEVELS = ["all", "info", "warn", "error", "debug"] as const;
+const UPDATE_CACHE_KEY = "dusk_sub_latest_release";
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, "").split(".").map((n) => Number(n) || 0);
+  const pb = b.replace(/^v/i, "").split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  }
+  return 0;
+}
+
+function resolveNextPullIso(src: Source): string | null {
+  if (src.next_pull_at) return src.next_pull_at;
+  if (src.enabled === 0 || src.fetch_mode !== "auto") return null;
+  const base = src.last_attempt_at || src.last_success_at;
+  if (!base) return null;
+  const ts = new Date(base).getTime() + Math.max(5, src.interval_minutes) * 60_000;
+  return Number.isFinite(ts) ? new Date(ts).toISOString() : null;
+}
 
 export default function App() {
   const [dark, setDark] = useState(() => localStorage.getItem("dusk_theme") !== "light");
   const [authNeeded, setAuthNeeded] = useState(false);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
+
+  const [versionMismatch, setVersionMismatch] = useState<string | null>(null);
+  const [latestRelease, setLatestRelease] = useState<{ tag: string; url: string } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [sources, setSources] = useState<Source[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -128,6 +153,67 @@ export default function App() {
     },
     [logLevel]
   );
+
+  const checkReleaseUpdate = useCallback(async (force = false) => {
+    setCheckingUpdate(true);
+    try {
+      if (!force) {
+        const cached = sessionStorage.getItem(UPDATE_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached) as { ts: number; tag: string; url: string };
+          if (Date.now() - parsed.ts < 3600_000) {
+            if (compareSemver(parsed.tag, __APP_VERSION__) > 0) {
+              setLatestRelease({ tag: parsed.tag, url: parsed.url });
+            }
+            return;
+          }
+        }
+      }
+      const res = await fetch("https://api.github.com/repos/mcxiaochenn/dusk-sub/releases/latest");
+      if (!res.ok) return;
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      if (data.tag_name && data.html_url) {
+        sessionStorage.setItem(
+          UPDATE_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), tag: data.tag_name, url: data.html_url })
+        );
+        if (compareSemver(data.tag_name, __APP_VERSION__) > 0) {
+          setLatestRelease({ tag: data.tag_name, url: data.html_url });
+          if (force) flash(`发现新版本 ${data.tag_name}`);
+        } else {
+          setLatestRelease(null);
+          if (force) flash("已是最新版本");
+        }
+      }
+    } catch {
+      if (force) flash("检查更新失败", true);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    api
+      .getVersion()
+      .then((be) => {
+        const beCommit = (be.commit || "dev").slice(0, 7);
+        const feCommit = __BUILD_COMMIT__;
+        const versionDiff = be.version !== __APP_VERSION__;
+        const commitDiff = feCommit !== "dev" && beCommit !== "dev" && feCommit !== beCommit;
+        if (versionDiff || commitDiff) {
+          setVersionMismatch(
+            `前端 v${__APP_VERSION__} (${feCommit}) / 后端 v${be.version} (${beCommit})`
+          );
+        } else {
+          setVersionMismatch(null);
+        }
+      })
+      .catch(() => {
+        setVersionMismatch(`前端 v${__APP_VERSION__} (${__BUILD_COMMIT__}) / 后端为旧版镜像`);
+      });
+
+    checkReleaseUpdate(false);
+  }, [checkReleaseUpdate]);
 
   useEffect(() => {
     api
@@ -329,6 +415,13 @@ export default function App() {
         </div>
       </header>
 
+      {versionMismatch && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>前后端版本不一致：{versionMismatch}，请重新拉取双镜像并重启容器</span>
+        </div>
+      )}
+
       {settings && (
         <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2.5">
           <span className="mr-auto text-xs font-medium text-muted-foreground">分发地址</span>
@@ -399,7 +492,7 @@ export default function App() {
             ) : (
               sources.map((src) => {
                 const ui = parseUserinfo(src.sub_userinfo);
-                const countdown = formatCountdown(src.next_pull_at, nowMs);
+                const countdown = formatCountdown(resolveNextPullIso(src), nowMs);
                 return (
                   <Card
                     key={src.id}
@@ -814,7 +907,7 @@ export default function App() {
         </Tabs>
       </main>
 
-      <footer className="mt-10 flex items-center justify-between border-t pt-4 text-xs text-muted-foreground">
+      <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
         <div className="flex items-center gap-3">
           <a
             href="https://github.com/mcxiaochenn/dusk-sub"
@@ -833,8 +926,34 @@ export default function App() {
           >
             辰渊尘の博客
           </a>
+          <span>·</span>
+          <span>MITNC-1.1</span>
         </div>
-        <span>MITNC-1.1</span>
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono text-[11px]">
+            v{__APP_VERSION__} ({__BUILD_COMMIT__})
+          </span>
+          {latestRelease ? (
+            <a
+              href={latestRelease.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-400"
+            >
+              新版本 {latestRelease.tag}
+              <ArrowUpRight className="h-3 w-3" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => checkReleaseUpdate(true)}
+              className="cursor-pointer hover:text-foreground transition-colors disabled:opacity-50"
+            >
+              {checkingUpdate ? "检查中..." : "检查更新"}
+            </button>
+          )}
+        </div>
       </footer>
 
       <SourceDialog
