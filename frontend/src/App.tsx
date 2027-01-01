@@ -103,6 +103,7 @@ export default function App() {
     nodes: null,
   });
 
+  const [profileName, setProfileName] = useState("dusk-sub");
   const [globalRegex, setGlobalRegex] = useState("");
   const [dedupEnabled, setDedupEnabled] = useState(true);
   const [filterInvalid, setFilterInvalid] = useState(true);
@@ -138,6 +139,7 @@ export default function App() {
         setTemplates(t);
         setLogs(l);
         setSettings(cfg);
+        setProfileName(cfg.profile_name || "dusk-sub");
         setGlobalRegex(cfg.global_exclude_regex);
         setDedupEnabled(cfg.dedup_enabled);
         setFilterInvalid(cfg.filter_invalid_enabled);
@@ -813,6 +815,15 @@ export default function App() {
             <Card>
               <CardContent className="grid gap-4 p-4">
                 <div className="grid gap-1.5">
+                  <Label>配置名称</Label>
+                  <Input
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    placeholder="dusk-sub"
+                  />
+                </div>
+
+                <div className="grid gap-1.5">
                   <Label>分发 Token</Label>
                   <div className="flex gap-2">
                     <Input readOnly value={settings?.sub_token ?? ""} className="font-mono text-xs" />
@@ -874,6 +885,7 @@ export default function App() {
                     onClick={async () => {
                       const next = await api.resetSettings();
                       setSettings(next);
+                      setProfileName(next.profile_name || "dusk-sub");
                       setGlobalRegex(next.global_exclude_regex);
                       setDedupEnabled(next.dedup_enabled);
                       setFilterInvalid(next.filter_invalid_enabled);
@@ -889,6 +901,7 @@ export default function App() {
                     size="sm"
                     onClick={async () => {
                       const next = await api.updateSettings({
+                        profile_name: profileName,
                         global_exclude_regex: globalRegex,
                         dedup_enabled: dedupEnabled,
                         filter_invalid_enabled: filterInvalid,

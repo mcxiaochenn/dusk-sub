@@ -57,6 +57,7 @@ async fn seed_defaults(pool: &SqlitePool) -> Result<()> {
     let token = generate_token(32);
     let defaults = [
         ("sub_token", token.as_str()),
+        ("profile_name", "dusk-sub"),
         ("global_exclude_regex", DEFAULT_EXCLUDE_REGEX),
         ("dedup_enabled", "true"),
         ("filter_invalid_enabled", "true"),

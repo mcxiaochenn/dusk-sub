@@ -58,6 +58,7 @@ export interface FetchLog {
 
 export interface Settings {
   sub_token: string;
+  profile_name: string;
   global_exclude_regex: string;
   dedup_enabled: boolean;
   filter_invalid_enabled: boolean;
@@ -150,6 +151,7 @@ export const api = {
     req<PullResult>(`/api/templates/${id}/pull`, { method: "POST" }),
   getSettings: () => req<Settings>("/api/settings"),
   updateSettings: (data: {
+    profile_name?: string;
     global_exclude_regex?: string;
     dedup_enabled?: boolean;
     filter_invalid_enabled?: boolean;

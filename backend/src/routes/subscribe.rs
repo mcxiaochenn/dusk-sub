@@ -1,8 +1,9 @@
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
 };
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use std::time::Instant;
 
 use crate::fetcher::insert_log;
@@ -153,6 +154,29 @@ async fn serve_inner(state: AppState, headers: HeaderMap, token: String, target:
 
     let merged = build_merged_nodes(&sources, global_exclude, dedup, filter_invalid);
     let count = merged.len() as i64;
+    let profile_name = settings
+        .get("profile_name")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("dusk-sub");
+
+    let build_disposition = |ext: &str| -> HeaderValue {
+        let safe_ascii: String = profile_name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+            .collect();
+        let fallback_name = if safe_ascii.is_empty() {
+            "dusk-sub"
+        } else {
+            safe_ascii.as_str()
+        };
+        let encoded = utf8_percent_encode(profile_name, NON_ALPHANUMERIC).to_string();
+        let val = format!(
+            "attachment; filename=\"{fallback_name}{ext}\"; filename*=UTF-8''{encoded}{ext}"
+        );
+        HeaderValue::from_str(&val)
+            .unwrap_or_else(|_| HeaderValue::from_static("attachment; filename=\"dusk-sub.yaml\""))
+    };
 
     let response = match resolved_target {
         "mihomo.yaml" | "clash.yaml" => {
@@ -168,8 +192,12 @@ async fn serve_inner(state: AppState, headers: HeaderMap, token: String, target:
             match mihomo::render_mihomo_config(&tpl_str, &merged) {
                 Ok(yaml) => (
                     [
-                        (header::CONTENT_TYPE, "text/yaml; charset=utf-8"),
-                        (header::CACHE_CONTROL, "no-store"),
+                        (
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("text/yaml; charset=utf-8"),
+                        ),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                        (header::CONTENT_DISPOSITION, build_disposition(".yaml")),
                     ],
                     yaml,
                 )
@@ -180,8 +208,12 @@ async fn serve_inner(state: AppState, headers: HeaderMap, token: String, target:
         "proxies.yaml" => match mihomo::render_proxies_only(&merged) {
             Ok(yaml) => (
                 [
-                    (header::CONTENT_TYPE, "text/yaml; charset=utf-8"),
-                    (header::CACHE_CONTROL, "no-store"),
+                    (
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("text/yaml; charset=utf-8"),
+                    ),
+                    (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                    (header::CONTENT_DISPOSITION, build_disposition(".yaml")),
                 ],
                 yaml,
             )
@@ -192,8 +224,12 @@ async fn serve_inner(state: AppState, headers: HeaderMap, token: String, target:
             let text = render_loon_list(&merged);
             (
                 [
-                    (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
-                    (header::CACHE_CONTROL, "no-store"),
+                    (
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("text/plain; charset=utf-8"),
+                    ),
+                    (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                    (header::CONTENT_DISPOSITION, build_disposition(".list")),
                 ],
                 text,
             )

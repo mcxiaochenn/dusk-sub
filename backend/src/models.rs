@@ -117,6 +117,7 @@ pub struct FetchLogRow {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsDto {
     pub sub_token: String,
+    pub profile_name: String,
     pub global_exclude_regex: String,
     pub dedup_enabled: bool,
     pub filter_invalid_enabled: bool,
@@ -127,6 +128,7 @@ pub struct SettingsDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsUpdate {
+    pub profile_name: Option<String>,
     pub global_exclude_regex: Option<String>,
     pub dedup_enabled: Option<bool>,
     pub filter_invalid_enabled: Option<bool>,

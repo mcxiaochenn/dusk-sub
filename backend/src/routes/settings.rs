@@ -19,6 +19,11 @@ pub async fn get_settings(
     let next_tick = state.next_tick_at.read().await.clone();
     Ok(Json(SettingsDto {
         sub_token: map.get("sub_token").cloned().unwrap_or_default(),
+        profile_name: map
+            .get("profile_name")
+            .cloned()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "dusk-sub".to_string()),
         global_exclude_regex: map.get("global_exclude_regex").cloned().unwrap_or_default(),
         dedup_enabled: map
             .get("dedup_enabled")
@@ -41,6 +46,11 @@ pub async fn update_settings(
     State(state): State<AppState>,
     Json(payload): Json<SettingsUpdate>,
 ) -> Result<Json<SettingsDto>, (StatusCode, String)> {
+    if let Some(name) = payload.profile_name {
+        let trimmed = name.trim();
+        let val = if trimmed.is_empty() { "dusk-sub" } else { trimmed };
+        upsert_setting(&state, "profile_name", val).await?;
+    }
     if let Some(regex) = payload.global_exclude_regex {
         upsert_setting(&state, "global_exclude_regex", regex.trim()).await?;
     }
@@ -86,6 +96,7 @@ pub async fn rotate_token(
 pub async fn reset_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SettingsDto>, (StatusCode, String)> {
+    upsert_setting(&state, "profile_name", "dusk-sub").await?;
     upsert_setting(&state, "global_exclude_regex", DEFAULT_EXCLUDE_REGEX).await?;
     upsert_setting(&state, "dedup_enabled", "true").await?;
     upsert_setting(&state, "filter_invalid_enabled", "true").await?;
