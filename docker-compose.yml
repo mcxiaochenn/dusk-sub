@@ -1,6 +1,9 @@
 services:
   backend:
     image: ghcr.io/mcxiaochenn/dusk-sub-backend:latest
+    # 中国大陆镜像加速（可选，替换上面 image）：
+    # image: ghcr.nju.edu.cn/mcxiaochenn/dusk-sub-backend:latest
+    # image: ghcr.m.daocloud.io/mcxiaochenn/dusk-sub-backend:latest
     # 本地构建可取消下面注释：
     # build:
     #   context: .
@@ -17,6 +20,9 @@ services:
 
   frontend:
     image: ghcr.io/mcxiaochenn/dusk-sub-frontend:latest
+    # 中国大陆镜像加速（可选，替换上面 image）：
+    # image: ghcr.nju.edu.cn/mcxiaochenn/dusk-sub-frontend:latest
+    # image: ghcr.m.daocloud.io/mcxiaochenn/dusk-sub-frontend:latest
     # 本地构建可取消下面注释：
     # build:
     #   context: .

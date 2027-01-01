@@ -21,6 +21,10 @@ docker compose up -d
 
 打开 `http://<NAS_IP>:3080`。如需管理密码，在 `docker-compose.yml` 设置 `DUSK_ADMIN_PASSWORD`。
 
+中国大陆拉取 GHCR 较慢时，可将 `docker-compose.yml` 中的 `ghcr.io` 替换为镜像源：
+- 南京大学镜像：`ghcr.nju.edu.cn/mcxiaochenn/dusk-sub-{backend,frontend}:latest`
+- DaoCloud 镜像：`ghcr.m.daocloud.io/mcxiaochenn/dusk-sub-{backend,frontend}:latest`
+
 ## 本地开发
 
 ```bash
